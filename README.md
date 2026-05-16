@@ -2,7 +2,9 @@
 
 A lightweight, crash-proof Bash daemon that monitors the Raspberry Pi's native HDMI-CEC bus layer. It listens for a specific emergency sequence from your TV remote control to trigger a hardware-level system reboot—even if your media center software (like Kodi) completely crashes or hangs.
 
-Hold down the remote-control Enter/Select/Ok button for *at least* 10 seconds, and then turn off the TV. This will reboot the raspberry pi.
+## How to use 
+
+Hold down the remote-control **Enter/Select/Ok** button for **at least 10 seconds**, and **then turn off the TV**. This will reboot the raspberry pi.
 
 ## How It Works
 
