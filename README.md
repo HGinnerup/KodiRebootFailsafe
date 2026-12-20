@@ -10,6 +10,10 @@ It is for anyone who runs Kodi on a Raspberry Pi connected to a TV with HDMI-CEC
 
 The diagram above shows the path of a key press and the two loops of the script, described under [How it works](#how-it-works).
 
+![A reboot from the sofa, step by step: holding OK sends repeated Select key events that the script counts to 10, turning the TV off sends Standby and the script reboots the Pi, and after boot the script stands in on the CEC bus until Kodi is back](docs/images/reboot-step-by-step.png)
+
+The second diagram follows one reboot from the sofa, with the lines the script logs at each step, as described under [How to use](#how-to-use).
+
 ## How to use
 
 Hold down the remote's **OK/Select/Enter** button for **at least 10 seconds**, then **turn off the TV**.
