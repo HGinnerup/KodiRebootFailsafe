@@ -1,105 +1,111 @@
-# Raspberry Pi CEC Hardware Failsafe Listener
+# KodiRebootFailsafe
 
-A lightweight, crash-proof Bash daemon that monitors the Raspberry Pi's native HDMI-CEC bus layer. It listens for a specific emergency sequence from your TV remote control to trigger a hardware-level system reboot—even if your media center software (like Kodi) completely crashes or hangs.
+Reboot a hung Kodi box on a Raspberry Pi with nothing but the TV remote.
 
-## How to use 
+When Kodi freezes on a black screen, the usual fix is to pull the Pi's power cable or log in over SSH.
+This small Bash daemon gives you a third way: it listens to the HDMI-CEC traffic between the TV and the Pi below Kodi, and reboots the Pi when it sees a deliberate button sequence from the remote.
+It is for anyone who runs Kodi on a Raspberry Pi connected to a TV with HDMI-CEC, and wants the household to be able to recover it from the sofa.
 
-Hold down the remote-control **Enter/Select/Ok** button for **at least 10 seconds**, and **then turn off the TV**. This will reboot the raspberry pi.
+## How to use
 
-## How It Works
+Hold down the remote's **OK/Select/Enter** button for **at least 10 seconds**, then **turn off the TV**.
+The Pi reboots.
 
-1. **Passive Eavesdropping**: Using native Linux kernel utilities (`cec-ctl`), the script mirrors all incoming HDMI-CEC packets over the physical bus without snatching exclusive access away from Kodi.
-2. **Crash & Freeze Resilient**: Because it taps into the underlying hardware layer (`/dev/cec0`), it catches remote button presses even if Kodi freezes into a black screen.
-3. **Automated Port Takeover**: If Kodi suffers a hard crash and drops its connection, a background watchdog process steps in within seconds to keep the TV's logical link alive. The moment Kodi starts back up, the script steps aside instantly to prevent hardware resource fights.
-4. **The Failsafe Sequence**: The script monitors for exactly **10 consecutive clicks** of your chosen target button, immediately followed by hitting the **Standby** command. Any other button pressed during the sequence instantly resets the counter back to zero.
+What counts is 10 consecutive *Select* key events followed by the TV's *Standby* command.
+Holding the button makes the TV repeat the key event, so 10 seconds is a safe margin; pressing Select 10 times works as well.
+Any other button pressed in between resets the count to zero.
 
----
+## How it works
 
-## Dependencies
+The script, [`cec_failsafe.sh`](cec_failsafe.sh), runs two loops.
 
-The script relies strictly on native Linux kernel drivers and tools rather than third-party binary locks.
+1. **Passive monitoring:** `cec-ctl --monitor-all` from the Linux kernel's CEC framework prints every message on the HDMI-CEC bus (`/dev/cec0`).
+   Monitoring does not take the CEC adapter away from Kodi, so the daemon sees the remote's key presses whether Kodi is running, frozen or gone.
+2. **A small state machine** reads that output line by line:
+   a *Select* key event counts up, any other key event resets the count, and a *Standby* message after 10 or more counts runs `reboot`.
+3. **Link keeper:** a background loop checks every 2 seconds whether a Kodi process is running.
+   If Kodi has crashed and released the adapter, the loop registers the Pi as a CEC playback device itself, so the TV keeps sending remote key presses to it.
+   As soon as Kodi is back, the loop clears that registration so the two never fight over the adapter.
+
+## Requirements
+
+- A Raspberry Pi (or other Linux machine) whose HDMI-CEC adapter the kernel exposes as `/dev/cec0`.
+- A TV with HDMI-CEC enabled, connected to that HDMI port.
+- `cec-ctl`, from the `v4l-utils` package, and `curl` to download the script.
 
 ```bash
 sudo apt update
-sudo apt install v4l-utils git -y
+sudo apt install v4l-utils curl -y
 ```
-
----
 
 ## Installation
 
-Download the script directly into your system binary directory and make it executable:
+Download the script into your system binary directory and make it executable:
 
 ```bash
 sudo curl -sSL https://raw.githubusercontent.com/HGinnerup/KodiRebootFailsafe/refs/heads/main/cec_failsafe.sh -o /usr/local/bin/cec_failsafe.sh
 sudo chmod +x /usr/local/bin/cec_failsafe.sh
 ```
 
----
+## Setting up the systemd service
 
-## Setting Up the Systemd Service
+Run the script as a `systemd` service, so it starts at boot and is restarted if it ever stops.
 
-To ensure the safety net runs persistently in the background from the moment the Raspberry Pi power cable is plugged in, install it as a `systemd` system service.
+1. Create the service file:
 
-### 1. Create the Service File
-Open a new service configuration file:
+   ```bash
+   sudo nano /etc/systemd/system/cec-failsafe.service
+   ```
 
-```bash
-sudo nano /etc/systemd/system/cec-failsafe.service
-```
+2. Paste this configuration.
+   It starts the script once the system is up, runs it as root so it can reboot, and restarts it 5 seconds after it stops, unless an administrator stops it:
 
-### 2. Paste the Service Configuration
-Paste the configuration layout below. This tells the system to start the script after the multi-user terminal is ready and to auto-restart it indefinitely unless manually stopped by an administrator:
+   ```ini
+   [Unit]
+   Description=Kernel-Level CEC Failsafe Reboot Listener
+   After=multi-user.target
 
-```ini
-[Unit]
-Description=Kernel-Level CEC Failsafe Reboot Listener
-After=multi-user.target
+   [Service]
+   Type=simple
+   ExecStart=/usr/local/bin/cec_failsafe.sh
+   User=root
 
-[Service]
-Type=simple
-ExecStart=/usr/local/bin/cec_failsafe.sh
-User=root
+   # Keep restarting the service automatically unless explicitly stopped
+   Restart=always
+   RestartSec=5
 
-# Keep restarting the service automatically unless explicitly stopped
-Restart=always
-RestartSec=5
+   [Install]
+   WantedBy=multi-user.target
+   ```
 
-[Install]
-WantedBy=multi-user.target
-```
+3. Reload systemd, enable the service at boot and start it now:
 
-### 3. Enable and Start the Service
-Register your new service file with the system management engine, configure it to fire automatically on system boot, and launch it right now:
+   ```bash
+   sudo systemctl daemon-reload
+   sudo systemctl enable cec-failsafe.service
+   sudo systemctl start cec-failsafe.service
+   ```
 
-```bash
-# Reload the system daemon configs
-sudo systemctl daemon-reload
+## Monitoring and maintenance
 
-# Enable automatic start on system boot
-sudo systemctl enable cec-failsafe.service
-
-# Start the service right now
-sudo systemctl start cec-failsafe.service
-```
-
----
-
-## Monitoring and Maintenance
-
-You can easily trace the state engine counters, watch incoming commands, or confirm the Kodi background takeover loop is healthy by inspecting the system journal output:
+The script logs every CEC message it sees, its progress through the sequence and each time the link keeper steps in or steps aside.
+Follow it in the system journal:
 
 ```bash
-# View real-time log outputs
 sudo journalctl -u cec-failsafe.service -f
 ```
 
-If you ever need to temporarily stop or disable the emergency listener sequence, use standard system controls:
+To stop the listener, or keep it from starting at boot:
 
 ```bash
-# Stop the daemon
 sudo systemctl stop cec-failsafe.service
-
-# Disable starting on boot
 sudo systemctl disable cec-failsafe.service
 ```
+
+## Limits
+
+- It reboots through the operating system's `reboot` command, so it helps when Kodi or the desktop hangs, not when the Linux kernel itself has frozen.
+- The reboot comes without a confirmation: pressing Select 10 times in a row in Kodi and then turning off the TV also reboots the Pi.
+- It reads `cec-ctl`'s text output, so the key names it matches (`select (0x00)` and `STANDBY (0x36)`) depend on that output format.
+- It treats any process whose command line contains `kodi` as Kodi running, and it uses `/dev/cec0` only.
+- The two buttons are set at the top of the script, and the count of 10 and the device in its code; there is no configuration file.
