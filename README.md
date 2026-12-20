@@ -6,6 +6,14 @@ When Kodi freezes on a black screen, the usual fix is to pull the Pi's power cab
 This small Bash daemon gives you a third way: it listens to the HDMI-CEC traffic between the TV and the Pi below Kodi, and reboots the Pi when it sees a deliberate button sequence from the remote.
 It is for anyone who runs Kodi on a Raspberry Pi connected to a TV with HDMI-CEC, and wants the household to be able to recover it from the sofa.
 
+![How it works: the remote's key presses reach the Pi over HDMI-CEC; cec-ctl listens beside Kodi, a state machine counts Select presses and reboots on Standby after ten, and a link keeper registers the Pi on the CEC bus while Kodi is gone](docs/images/how-it-works.png)
+
+The diagram above shows the path of a key press and the two loops of the script, described under [How it works](#how-it-works).
+
+![A reboot from the sofa, step by step: holding OK sends repeated Select key events that the script counts to 10, turning the TV off sends Standby and the script reboots the Pi, and after boot the script stands in on the CEC bus until Kodi is back](docs/images/reboot-step-by-step.png)
+
+The second diagram follows one reboot from the sofa, with the lines the script logs at each step, as described under [How to use](#how-to-use).
+
 ## How to use
 
 Hold down the remote's **OK/Select/Enter** button for **at least 10 seconds**, then **turn off the TV**.
